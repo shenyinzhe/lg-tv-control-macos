@@ -11,6 +11,8 @@
 
 要求 macOS 26+、Xcode 或 Command Line Tools，以及 [uv](https://docs.astral.sh/uv/)。构建脚本使用 Python 3.13，生成的 App 自带运行环境。
 
+App 图标为 `assets/AppIcon.icns`，由 `scripts/make-icon.swift` 绘制；修改脚本后运行 `swift scripts/make-icon.swift assets/AppIcon.icns` 重新生成。菜单栏显示一个电视轮廓，屏幕中是当前 HDMI 口的数字，由电源状态监视进程实时更新（包括用电视遥控器切换的输入）；电视关机、连不上或在运行非 HDMI 应用时不显示数字。
+
 ```sh
 ./scripts/build.sh
 ./scripts/install.sh

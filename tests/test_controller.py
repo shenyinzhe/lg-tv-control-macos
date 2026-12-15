@@ -7,7 +7,10 @@ import tempfile
 from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Close
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'helper'))
-from controller import execute, validate, wake_on_lan, control, remember_power, observed_standby
+from controller import execute, validate, wake_on_lan, control, remember_power, observed_standby, monitor
+import contextlib
+import io
+import json
 
 CONFIG = {'ip': '192.0.2.10', 'mac_input': 3}
 
@@ -191,6 +194,30 @@ class StandbyTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(observed_standby(base, {**CONFIG, 'ip': '192.0.2.11'}))
             remember_power(base, CONFIG, {'state': 'Active'})
             self.assertFalse(observed_standby(base, CONFIG))
+
+
+
+class MonitorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_monitor_reports_input_and_power_then_disconnect(self):
+        class Stop(Exception):
+            pass
+        c = AsyncMock()
+        c.client_key = 'synthetic-key'
+        async def power(callback):
+            await callback({'state': 'Active'})
+        async def current_app(callback):
+            await callback('com.webos.app.hdmi2')
+        c.subscribe_power.side_effect = power
+        c.subscribe_current_app.side_effect = current_app
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(out), \
+                patch('controller.WebOsClient.create', new=AsyncMock(return_value=c)), \
+                patch('controller.asyncio.sleep', new=AsyncMock(side_effect=Stop)), self.assertRaises(Stop):
+            await monitor(Path(directory), CONFIG)
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(lines, [{'power': 'Active'}, {'app': 'com.webos.app.hdmi2'}, {'connected': False}])
+        c.disconnect.assert_awaited_once()
+
 
 if __name__ == '__main__':
     unittest.main()

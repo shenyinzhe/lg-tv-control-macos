@@ -3,6 +3,34 @@ import Carbon
 
 let dataDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/LGTVControl", isDirectory: true)
 
+/// Menu bar template image: a TV outline with the current HDMI port number on its screen.
+func menuBarIcon(port: Int?) -> NSImage {
+    let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
+        NSColor.black.set()
+        let screen = NSRect(x: 1, y: 4.5, width: 20, height: 12.5)
+        let frame = NSBezierPath(roundedRect: screen, xRadius: 3, yRadius: 3)
+        frame.lineWidth = 1.5
+        frame.stroke()
+        NSBezierPath(rect: NSRect(x: 10.25, y: 2, width: 1.5, height: 2.5)).fill()
+        NSBezierPath(roundedRect: NSRect(x: 6.5, y: 0.75, width: 9, height: 1.5), xRadius: 0.75, yRadius: 0.75).fill()
+        if let port = port {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
+            let text = NSAttributedString(string: String(port), attributes: [.font: font, .foregroundColor: NSColor.black])
+            text.draw(at: NSPoint(x: screen.midX - text.size().width / 2, y: screen.midY - font.capHeight / 2 + font.descender))
+        }
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = port.map { "LG TV Control, HDMI \($0)" } ?? "LG TV Control"
+    return image
+}
+
+/// "com.webos.app.hdmi3" -> 3; any other app (or none) -> nil.
+func hdmiPort(appID: String?) -> Int? {
+    guard let appID = appID, appID.hasPrefix("com.webos.app.hdmi"), let port = Int(appID.dropFirst("com.webos.app.hdmi".count)) else { return nil }
+    return port
+}
+
 final class TVApp: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     var statusItem: NSMenuItem!
@@ -14,6 +42,22 @@ final class TVApp: NSObject, NSApplicationDelegate {
     var screenPresent = false
     var debounce: DispatchWorkItem?
     var observers: [NSObjectProtocol] = []
+    var currentPort: Int?
+    var tvReachable = false
+    var tvPowerState: String?
+
+    func updateMenuBarIcon() {
+        let standby: Set<String> = ["Active Standby", "Suspend", "Power Off"]
+        let on = tvReachable && !standby.contains(tvPowerState ?? "")
+        item.button?.image = menuBarIcon(port: on ? currentPort : nil)
+    }
+    /// Applies one JSON line from the monitor: {"app": ...}, {"power": ...} or {"connected": false}.
+    func applyMonitorReport(_ report: [String: Any]) {
+        if report.keys.contains("app") { tvReachable = true; currentPort = hdmiPort(appID: report["app"] as? String) }
+        if let power = report["power"] as? String { tvReachable = true; tvPowerState = power }
+        if report["connected"] as? Bool == false { tvReachable = false }
+        updateMenuBarIcon()
+    }
 
     var configuration: [String: Any] = [:]
     func connected() -> Bool {
@@ -39,7 +83,7 @@ final class TVApp: NSObject, NSApplicationDelegate {
         if let data = try? Data(contentsOf: dataDirectory.appendingPathComponent("config.json")),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { configuration = json }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "LG"
+        updateMenuBarIcon()
         let menu = NSMenu()
         for port in 1...4 {
             let key = String(port)
@@ -125,8 +169,22 @@ final class TVApp: NSObject, NSApplicationDelegate {
         task.executableURL = resources.appendingPathComponent("lgtv-helper/lgtv-helper")
         task.arguments = ["monitor"]
         task.currentDirectoryURL = dataDirectory
-        task.standardOutput = FileHandle.nullDevice
+        let output = Pipe()
+        task.standardOutput = output
         task.standardError = FileHandle.nullDevice
+        var buffer = Data()
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; return }
+            buffer.append(chunk)
+            while let newline = buffer.firstIndex(of: 0x0A) {
+                let line = buffer[buffer.startIndex..<newline]
+                buffer.removeSubrange(buffer.startIndex...newline)
+                guard let report = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                DispatchQueue.main.async { self?.applyMonitorReport(report) }
+            }
+            if buffer.count > 65536 { buffer.removeAll() }
+        }
         do { try task.run(); monitorTask = task; log("Power-state monitor started") }
         catch { log("Power-state monitor failed: \(error)") }
     }
@@ -173,7 +231,12 @@ final class TVApp: NSObject, NSApplicationDelegate {
                     if action == "status", let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let app = json["app"] as? String, let power = json["power"] as? [String: Any] {
                         self.statusItem.title = "\(app.replacingOccurrences(of: "com.webos.app.", with: "")) · \(power["state"] ?? "")"
+                        self.applyMonitorReport(["app": app, "power": power["state"] as? String ?? ""])
                     } else if !quiet { self.statusItem.title = text }
+                    if let range = text.range(of: #"Selected HDMI_([1-4])"#, options: .regularExpression),
+                       let port = Int(text[range].suffix(1)) {
+                        self.applyMonitorReport(["app": "com.webos.app.hdmi\(port)", "power": "Active"])
+                    }
                 } else { self.statusItem.title = "TV connection failed (see log)" }
                 self.busy = false
                 if !self.pending.isEmpty { let next = self.pending.removeFirst(); self.run(next.0, quiet: next.1) }

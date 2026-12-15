@@ -79,6 +79,11 @@ def observed_standby(base, config):
         return False
 
 
+def report(**fields):
+    """One JSON line on stdout for the app's menu bar (current input and power)."""
+    print(json.dumps(fields), flush=True)
+
+
 async def monitor(base, config):
     # A disconnect/EWS is never stored as standby. Only explicit TV reports are evidence.
     while True:
@@ -91,7 +96,12 @@ async def monitor(base, config):
             await asyncio.wait_for(client.connect(), 5)
             async def update(payload):
                 remember_power(base, config, payload)
+                if payload.get("state"):
+                    report(power=payload["state"])
+            async def current_app(app_id):
+                report(app=app_id)
             await client.subscribe_power(update)
+            await client.subscribe_current_app(current_app)
             while True:
                 await asyncio.sleep(15)
                 await asyncio.wait_for(client.get_power_state(), 5)
@@ -99,6 +109,7 @@ async def monitor(base, config):
             pass
         finally:
             await client.disconnect()
+            report(connected=False)
         await asyncio.sleep(5)
 
 

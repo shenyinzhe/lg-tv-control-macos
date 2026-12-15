@@ -31,6 +31,8 @@ This is an early release. The predecessor app's HDMI 1–3 switching and panel c
 
 The build runs tests, embeds Python and its dependencies, creates `dist/LG TV Control.app` and a ZIP, and applies a local ad-hoc signature. It does **not** notarize or upload the app. The installer refuses to overwrite an existing app. To replace one, quit it and move the old app to Trash first; your configuration is separate.
 
+The app icon is `assets/AppIcon.icns`, drawn by `scripts/make-icon.swift`. After editing that script, regenerate it with `swift scripts/make-icon.swift assets/AppIcon.icns`. The menu bar shows a TV outline with the current HDMI port number on its screen, kept up to date by the power-state monitor (including input changes made with the TV remote); it is blank when the TV is off, unreachable or showing a non-HDMI app.
+
 ## First-time setup
 
 Run the installed helper, using your TV's actual IP and the HDMI port connected to your Mac:

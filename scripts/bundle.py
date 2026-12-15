@@ -14,10 +14,11 @@ info = {
     "CFBundleIdentifier": "org.lgtvcontrol.macos", "CFBundleName": "LG TV Control",
     "CFBundleDisplayName": "LG TV Control", "CFBundleExecutable": "LGTVControl",
     "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.1.1", "CFBundleVersion": "4",
-    "LSUIElement": True, "LSMinimumSystemVersion": "26.0",
+    "CFBundleIconFile": "AppIcon", "LSUIElement": True, "LSMinimumSystemVersion": "26.0",
     "NSLocalNetworkUsageDescription": "Connect to your LG TV to switch HDMI inputs and control its panel over your LAN.",
 }
 (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+shutil.copy2("assets/AppIcon.icns", contents / "Resources/AppIcon.icns")
 licenses = contents / "Resources/Licenses"
 licenses.mkdir(exist_ok=True)
 shutil.copytree("licenses", licenses / "runtime", dirs_exist_ok=True)
